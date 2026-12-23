@@ -17,7 +17,7 @@ is_expected_link() {
             command -v powershell.exe >/dev/null 2>&1 || return 1
             command -v cygpath >/dev/null 2>&1 || return 1
             [ -d "$target" ] || return 1
-            actual="$(powershell.exe -NoProfile -Command "(Get-Item -LiteralPath '$(cygpath -w "$target")').Target" 2>/dev/null | tr -d '\r')"
+            actual="$(SKILLPACK_LINK_TARGET="$(cygpath -w "$target")" powershell.exe -NoLogo -NoProfile -NonInteractive -Command '(Get-Item -LiteralPath $env:SKILLPACK_LINK_TARGET).Target' 2>/dev/null | tr -d '\r')"
             expected="$(cygpath -w "$source")"
             [ "${actual,,}" = "${expected,,}" ]
             ;;
@@ -42,11 +42,14 @@ link_skill() {
 
     case "$(uname -s)" in
         MINGW*|MSYS*|CYGWIN*)
-            if ! command -v cmd.exe >/dev/null 2>&1 || ! command -v cygpath >/dev/null 2>&1; then
-                echo "[FAIL] Windows junction setup requires cmd.exe and cygpath." >&2
+            if ! command -v powershell.exe >/dev/null 2>&1 || ! command -v cygpath >/dev/null 2>&1; then
+                echo "[FAIL] Windows junction setup requires PowerShell and cygpath." >&2
                 exit 2
             fi
-            cmd.exe /c mklink /J "$(cygpath -w "$target")" "$(cygpath -w "$source")" >/dev/null
+            SKILLPACK_LINK_TARGET="$(cygpath -w "$target")" \
+            SKILLPACK_LINK_SOURCE="$(cygpath -w "$source")" \
+                powershell.exe -NoLogo -NoProfile -NonInteractive -Command \
+                '$ErrorActionPreference = "Stop"; New-Item -ItemType Junction -Path $env:SKILLPACK_LINK_TARGET -Target $env:SKILLPACK_LINK_SOURCE | Out-Null'
             ;;
         *) ln -s "$source" "$target" ;;
     esac
