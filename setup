@@ -17,7 +17,7 @@ is_expected_link() {
             command -v powershell.exe >/dev/null 2>&1 || return 1
             command -v cygpath >/dev/null 2>&1 || return 1
             [ -d "$target" ] || return 1
-            actual="$(powershell.exe -NoProfile -Command "(Get-Item -LiteralPath '$(cygpath -w "$target")').Target" 2>/dev/null | tr -d '\r')"
+            actual="$(SKILLPACK_LINK_TARGET="$(cygpath -w "$target")" powershell.exe -NoLogo -NoProfile -NonInteractive -Command '(Get-Item -LiteralPath $env:SKILLPACK_LINK_TARGET).Target' 2>/dev/null | tr -d '\r')"
             expected="$(cygpath -w "$source")"
             [ "${actual,,}" = "${expected,,}" ]
             ;;
@@ -37,26 +37,30 @@ link_skill() {
     if [ -e "$target" ] || [ -L "$target" ]; then
         echo "[FAIL] ${target} already exists and is not the expected Miragoe link." >&2
         echo "       Move it aside explicitly, then rerun setup." >&2
-        exit 2
+        return 1
     fi
 
     case "$(uname -s)" in
         MINGW*|MSYS*|CYGWIN*)
-            if ! command -v cmd.exe >/dev/null 2>&1 || ! command -v cygpath >/dev/null 2>&1; then
-                echo "[FAIL] Windows junction setup requires cmd.exe and cygpath." >&2
-                exit 2
+            if ! command -v powershell.exe >/dev/null 2>&1 || ! command -v cygpath >/dev/null 2>&1; then
+                echo "[FAIL] Windows junction setup requires PowerShell and cygpath." >&2
+                return 1
             fi
-            cmd.exe /c mklink /J "$(cygpath -w "$target")" "$(cygpath -w "$source")" >/dev/null
+            SKILLPACK_LINK_TARGET="$(cygpath -w "$target")" \
+            SKILLPACK_LINK_SOURCE="$(cygpath -w "$source")" \
+                powershell.exe -NoLogo -NoProfile -NonInteractive -Command \
+                '$ErrorActionPreference = "Stop"; New-Item -ItemType Junction -Path $env:SKILLPACK_LINK_TARGET -Target $env:SKILLPACK_LINK_SOURCE | Out-Null' || return 1
             ;;
-        *) ln -s "$source" "$target" ;;
+        *) ln -s "$source" "$target" || return 1 ;;
     esac
     echo "[done] /${skill}: ${target} -> ${source}"
 }
 
 echo "=== Miragoe Setup ==="
 mkdir -p "$SKILLS_ROOT"
+FAILED_SKILLS=()
 for skill in "${SKILLS[@]}"; do
-    link_skill "$skill"
+    link_skill "$skill" || FAILED_SKILLS+=("/${skill}")
 done
 
 MIGRATED_VISION_PATH=""
@@ -108,6 +112,10 @@ if [ ! -e "$DATA_DIR/state/current.md" ]; then
 fi
 
 echo ""
+if [ "${#FAILED_SKILLS[@]}" -gt 0 ]; then
+    echo "[FAIL] Not linked: ${FAILED_SKILLS[*]}. The other skills are ready. Fix the lines marked [FAIL] above, then rerun setup." >&2
+    exit 2
+fi
 echo "=== Miragoe installed ==="
 echo "Data root: ${DATA_DIR}"
 echo "Resume pointer: ${DATA_DIR}/state/current.md"
